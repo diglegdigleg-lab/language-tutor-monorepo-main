@@ -78,7 +78,10 @@ export default function BillingScreen() {
     setError("");
     try {
       await session?.reload().catch(() => {});
-      await syncMyEntitlement({ force: true });
+      const result = await syncMyEntitlement({ force: true });
+      if (result.verificationUnavailable) {
+        setError("Couldn’t verify your subscription right now. Showing your last confirmed access; please try again shortly.");
+      }
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Could not refresh subscription."

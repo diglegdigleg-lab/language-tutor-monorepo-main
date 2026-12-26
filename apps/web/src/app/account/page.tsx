@@ -118,8 +118,9 @@ export default function AccountPage() {
     try {
       await session?.reload().catch(() => {});
       const res = await syncMyEntitlement({ force: true });
-      setSyncFeedback(
-        res.hasProLessons
+      setSyncFeedback(res.verificationUnavailable
+        ? "Couldn’t verify subscription right now. Showing your last confirmed access; try again shortly."
+        : res.hasProLessons
           ? "Pro access confirmed."
           : "Access refreshed (Free plan)."
       );

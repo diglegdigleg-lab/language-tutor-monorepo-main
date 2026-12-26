@@ -91,6 +91,7 @@ interface SyncEntitlementResult {
   paidThroughAt: number | null;
   lastVerifiedAt: number;
   throttled: boolean;
+  verificationUnavailable: boolean;
 }
 
 async function verifyClerkEntitlement(
@@ -133,6 +134,7 @@ export const syncMyEntitlement = action({
     paidThroughAt: v.union(v.number(), v.null()),
     lastVerifiedAt: v.number(),
     throttled: v.boolean(),
+    verificationUnavailable: v.boolean(),
   }),
   handler: async (ctx, args): Promise<SyncEntitlementResult> => {
     const identity = await ctx.auth.getUserIdentity();
@@ -155,11 +157,36 @@ export const syncMyEntitlement = action({
         paidThroughAt: syncCtx.paidThroughAt,
         lastVerifiedAt: syncCtx.lastVerifiedAt,
         throttled: true,
+        verificationUnavailable: false,
       };
     }
 
-    const saved = await verifyClerkEntitlement(ctx, syncCtx.learnerId, syncCtx.clerkUserId);
-    return { ...saved, throttled: false };
+    try {
+      const saved = await verifyClerkEntitlement(ctx, syncCtx.learnerId, syncCtx.clerkUserId);
+      return { ...saved, throttled: false, verificationUnavailable: false };
+    } catch (error) {
+      const data = error instanceof ConvexError ? error.data : undefined;
+      if (
+        !data ||
+        typeof data !== "object" ||
+        !("code" in data) ||
+        data.code !== "BILLING_UNAVAILABLE"
+      ) {
+        throw error;
+      }
+      // Login bootstrap should still reach the app if Clerk Billing is temporarily
+      // unavailable. This only returns the cached display snapshot; paid lesson
+      // requests independently verify with Clerk and continue to fail closed.
+      return {
+        planSlug: syncCtx.planSlug,
+        hasProLessons: syncCtx.hasProLessons,
+        status: syncCtx.status,
+        paidThroughAt: syncCtx.paidThroughAt,
+        lastVerifiedAt: syncCtx.lastVerifiedAt,
+        throttled: false,
+        verificationUnavailable: true,
+      };
+    }
   },
 });
 
