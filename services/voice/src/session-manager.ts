@@ -7,8 +7,10 @@ import {
 import {
   buildTutorInstructions,
   COMPLETE_LESSON_TOOL,
+  EVE_TUTOR_TURN_TOOL,
   NAVIGATE_LESSON_TOOL,
 } from "./prompt-builder.js";
+import type { TutorChatMessage } from "./tutor-chat.js";
 
 export interface OpenAILiveSessionResult {
   sessionId: string;
@@ -45,8 +47,8 @@ export function createOpenAILiveSessionClient(
             type: "responses",
             responses: {
               model: "gpt-6-luna",
-              instructions: "Use complete_lesson only when the learner correctly uses the skill in the current roleplay and gives a different correct reply on another turn, covering every active rubric step. Quote the learner’s actual words from both turns. A repeat after the tutor and a navigation request do not count. If there is not enough evidence, keep the conversation going. Call the tool silently. Use navigate_lesson only for explicit lesson navigation.",
-              tools: [COMPLETE_LESSON_TOOL, NAVIGATE_LESSON_TOOL],
+              instructions: "For every learner turn, call eve_tutor_turn with the learner's latest spoken words, then speak the returned reply verbatim using the configured voice. Do not write tutor replies yourself. Use complete_lesson only when the learner correctly uses the skill in the current roleplay and gives a different correct reply on another turn, covering every active rubric step. Quote the learner’s actual words from both turns. A repeat after the tutor and a navigation request do not count. If there is not enough evidence, keep the conversation going. Call the completion tool silently. Use navigate_lesson only for explicit lesson navigation.",
+              tools: [EVE_TUTOR_TURN_TOOL, COMPLETE_LESSON_TOOL, NAVIGATE_LESSON_TOOL],
               parallel_tool_calls: false,
             },
           },
@@ -93,6 +95,7 @@ export class VoiceSessionManager {
   private readonly openaiApiKey: string;
   private readonly hangupOpenAISession: (providerSessionId: string) => Promise<void>;
   private readonly log: (event: Record<string, unknown>) => void;
+  private readonly replyToTutorTurn?: (lessonKey: string, clerkUserId: string, accessToken: string, messages: TutorChatMessage[]) => Promise<string>;
 
   constructor(options: {
     convex: ConvexVoiceClient;
@@ -101,6 +104,7 @@ export class VoiceSessionManager {
     hangupOpenAISession?: (providerSessionId: string) => Promise<void>;
     attachSideband?: typeof attachOpenAISideband;
     log?: (event: Record<string, unknown>) => void;
+    replyToTutorTurn?: (lessonKey: string, clerkUserId: string, accessToken: string, messages: TutorChatMessage[]) => Promise<string>;
   }) {
     this.convex = options.convex;
     this.openaiApiKey = options.openaiApiKey;
@@ -122,6 +126,7 @@ export class VoiceSessionManager {
       }
     });
     this.log = options.log ?? ((ev) => console.log(JSON.stringify(ev)));
+    this.replyToTutorTurn = options.replyToTutorTurn;
   }
 
   async startSession(params: {
@@ -129,6 +134,7 @@ export class VoiceSessionManager {
     attemptId: string;
     clerkUserId: string;
     hasClerkProFeature: boolean;
+    accessToken?: string;
     sdpOffer: string;
   }): Promise<{
     sdpAnswer: string;
@@ -178,6 +184,15 @@ export class VoiceSessionManager {
             lessonKey: reservation.lessonKey,
             openaiApiKey: this.openaiApiKey,
             convexClient: this.convex,
+            replyToTutorTurn: (messages) => {
+              if (!this.replyToTutorTurn) throw new Error("The Eve voice tutor is not configured.");
+              return this.replyToTutorTurn(
+                reservation.lessonKey,
+                params.clerkUserId,
+                params.accessToken ?? "",
+                messages,
+              );
+            },
             onLog: this.log,
           })
         : undefined;

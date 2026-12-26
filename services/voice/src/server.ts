@@ -294,11 +294,18 @@ export function createVoiceServer(options: {
         }
 
         try {
+          const authorization = req.headers.authorization ?? "";
+          const accessToken = authorization.match(/^Bearer\s+(.+)$/i)?.[1];
+          if (!accessToken) {
+            sendJson(res, 401, { code: ERROR_CODES.AUTH_EXPIRED, message: "Valid Clerk session token required." }, origin);
+            return;
+          }
           const started = await options.sessionManager.startSession({
             requestId,
             attemptId,
             clerkUserId: caller.clerkUserId,
             hasClerkProFeature: caller.hasProLessons,
+            accessToken,
             sdpOffer: parsedBody.sdpOffer,
           });
           sendJson(res, 200, started, origin);

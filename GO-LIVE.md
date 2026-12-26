@@ -41,7 +41,7 @@ Use the selected app `app_3NxODNujaabPGtPtIyMOVyo4Jai` for both Expo and Next.js
 
 1. Sign in to Vercel, link the repo root as the Eve project, and deploy the agent with `pnpm exec eve deploy`.
 2. Link `apps/web` as the Next.js project and deploy it. Set `MCP_RESOURCE_URL` to that project's absolute `/mcp` URL.
-3. Set `EVE_AGENT_URL` in the voice service to the deployed Eve URL. Eve verifies the same Clerk bearer token used by the app; the voice service sends text turns to Eve.
+3. Set `EVE_AGENT_URL` in the voice service to the deployed Eve URL. Eve verifies the same Clerk bearer token used by the app; text chat and every spoken learner turn go through Eve. GPT-Live handles realtime audio capture and speech output, while the voice sideband returns Eve's tutor response to the live call.
 4. Set `OPENAI_API_KEY` in the voice service for GPT-Live voice sessions and tutor audio generation.
 5. Configure the matching Clerk publishable and secret keys in Eve, web, and voice environments. Never commit environment files.
 

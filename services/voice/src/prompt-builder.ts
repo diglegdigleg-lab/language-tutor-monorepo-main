@@ -215,3 +215,23 @@ export const NAVIGATE_LESSON_TOOL = {
     additionalProperties: false,
   },
 };
+
+export const EVE_TUTOR_TURN_TOOL = {
+  type: "function" as const,
+  name: "eve_tutor_turn",
+  description:
+    "Send the learner's latest spoken words and the current voice conversation to the ParleLive tutor agent in Vercel Eve. Use this for every learner turn; do not compose the tutor reply yourself.",
+  parameters: {
+    type: "object",
+    properties: {
+      learnerMessage: {
+        type: "string",
+        minLength: 1,
+        maxLength: 1000,
+        description: "The learner's latest transcribed spoken turn, preserving their words.",
+      },
+    },
+    required: ["learnerMessage"],
+    additionalProperties: false,
+  },
+};

@@ -22,9 +22,11 @@ const convex = createConvexVoiceClient({
   internalSecret: CONVEX_INTERNAL_SECRET,
 });
 
+const replyToTutorTurn = createTutorChatResponder({ eveAgentUrl: EVE_AGENT_URL, catalog: convex });
 const sessionManager = new VoiceSessionManager({
   convex,
   openaiApiKey: OPENAI_API_KEY,
+  replyToTutorTurn,
 });
 
 const authenticate = createClerkAuthenticator({
@@ -36,7 +38,7 @@ const server = createVoiceServer({
   sessionManager,
   authenticate,
   providerConfigured: Boolean(OPENAI_API_KEY),
-  replyToTutorChat: createTutorChatResponder({ eveAgentUrl: EVE_AGENT_URL, catalog: convex }),
+  replyToTutorChat: replyToTutorTurn,
   resolveTutorAudio: createTutorAudioResolver(convex, OPENAI_API_KEY),
 });
 server.listen({ port: PORT, host: process.env.VOICE_HOST }, () => {

@@ -222,7 +222,7 @@ describe("Voice Session Worker", () => {
       `http://127.0.0.1:${port}/v1/attempts/att_1/voice`,
       {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", authorization: "Bearer test-session" },
         body: JSON.stringify({ sdpOffer: "v=0\r\noffer-sdp-payload" }),
       }
     );
@@ -283,7 +283,7 @@ describe("Voice Session Worker", () => {
       `http://127.0.0.1:${port}/v1/attempts/att_pro/voice`,
       {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", authorization: "Bearer test-session" },
         body: JSON.stringify({ sdpOffer: "v=0\r\noffer-sdp-payload" }),
       }
     );
@@ -297,7 +297,7 @@ describe("Voice Session Worker", () => {
       `http://127.0.0.1:${port}/v1/attempts/att_2/voice`,
       {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", authorization: "Bearer test-session" },
         body: JSON.stringify({ sdpOffer: "v=0\r\noffer-sdp-payload" }),
       }
     );
@@ -355,6 +355,60 @@ describe("Voice Session Worker", () => {
     expect(sent[1]).toEqual({ type: "response.create" });
   });
 
+  it("routes each live voice tutor turn through Eve with bounded conversation history", async () => {
+    const convex = makeStubConvex();
+    const sent: Array<Record<string, unknown>> = [];
+    const conversation = [
+      { role: "user" as const, content: "Bonjour." },
+      { role: "assistant" as const, content: "Bonjour ! Comment allez-vous ?" },
+    ];
+    const replyToTutorTurn = vi.fn(async (messages) => {
+      expect(messages).toEqual([
+        ...conversation,
+        { role: "user", content: "Je vais bien, merci." },
+      ]);
+      return "Très bien ! Qu'est-ce que vous faites aujourd'hui ?";
+    });
+    const call = extractLessonToolCall({
+      type: "response.event",
+      event: {
+        type: "response.output_item.done",
+        item: {
+          type: "function_call",
+          call_id: "eve_turn_1",
+          name: "eve_tutor_turn",
+          arguments: JSON.stringify({ learnerMessage: "Je vais bien, merci." }),
+        },
+      },
+    });
+    expect(call?.name).toBe("eve_tutor_turn");
+
+    await handleDelegatedToolCall(call!, {
+      attemptId: "att_1",
+      clerkUserId: "user_1",
+      hasClerkProFeature: false,
+      convexClient: convex,
+      replyToTutorTurn,
+      conversation,
+      send: (message) => sent.push(message),
+    });
+
+    expect(replyToTutorTurn).toHaveBeenCalledOnce();
+    expect(conversation.at(-1)).toEqual({
+      role: "assistant",
+      content: "Très bien ! Qu'est-ce que vous faites aujourd'hui ?",
+    });
+    expect(sent[0]).toMatchObject({
+      type: "response.item.create",
+      item: {
+        type: "function_call_output",
+        call_id: "eve_turn_1",
+        output: JSON.stringify({ reply: "Très bien ! Qu'est-ce que vous faites aujourd'hui ?" }),
+      },
+    });
+    expect(sent[1]).toEqual({ type: "response.create" });
+  });
+
   it.each([
     { targetReply: "Bonjour !" },
     { targetReply: "Bonjour !", followUpReply: "  BONJOUR   " },
@@ -404,6 +458,7 @@ describe("Voice Session Worker", () => {
           responses: {
             model: "gpt-6-luna",
             tools: [
+              expect.objectContaining({ name: "eve_tutor_turn" }),
               expect.objectContaining({
                 name: "complete_lesson",
                 parameters: expect.objectContaining({

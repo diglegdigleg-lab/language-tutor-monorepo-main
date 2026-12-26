@@ -1,6 +1,7 @@
 import WebSocket from "ws";
 import { BILLING_CONSTANTS } from "@language-tutor/contracts";
 import { buildLessonPractice } from "./prompt-builder.js";
+import type { TutorChatMessage } from "./tutor-chat.js";
 import type { ConvexVoiceClient } from "./convex-client.js";
 
 export interface SidebandOptions {
@@ -11,6 +12,7 @@ export interface SidebandOptions {
   lessonKey: string;
   openaiApiKey: string;
   convexClient: ConvexVoiceClient;
+  replyToTutorTurn?: (messages: TutorChatMessage[]) => Promise<string>;
   onLog?: (event: Record<string, unknown>) => void;
   onClosed?: () => void;
 }
@@ -25,7 +27,7 @@ export interface SidebandHandle {
 
 interface ParsedToolCall {
   callId: string;
-  name: "complete_lesson" | "navigate_lesson";
+  name: "complete_lesson" | "navigate_lesson" | "eve_tutor_turn";
   argsJson: string;
 }
 
@@ -41,7 +43,7 @@ export function extractLessonToolCall(
   }
   const item = event.item as Record<string, unknown>;
   if (item.type !== "function_call" ||
-      (item.name !== "complete_lesson" && item.name !== "navigate_lesson") ||
+      (item.name !== "complete_lesson" && item.name !== "navigate_lesson" && item.name !== "eve_tutor_turn") ||
       typeof item.call_id !== "string") {
     return null;
   }
@@ -79,14 +81,30 @@ export async function handleDelegatedToolCall(
     clerkUserId: string;
     hasClerkProFeature: boolean;
     convexClient: ConvexVoiceClient;
+    replyToTutorTurn?: (messages: TutorChatMessage[]) => Promise<string>;
+    conversation?: TutorChatMessage[];
     send: (msg: Record<string, unknown>) => void;
     onLog?: (event: Record<string, unknown>) => void;
   }
 ): Promise<void> {
   let output: Record<string, unknown>;
   try {
-    const args = JSON.parse(call.argsJson) as { lessonKey?: string; feedback?: string; direction?: unknown; targetReply?: unknown; followUpReply?: unknown } | null;
-    if (call.name === "navigate_lesson") {
+    const args = JSON.parse(call.argsJson) as { lessonKey?: string; feedback?: string; direction?: unknown; targetReply?: unknown; followUpReply?: unknown; learnerMessage?: unknown } | null;
+    if (call.name === "eve_tutor_turn") {
+      const learnerMessage = typeof args?.learnerMessage === "string" ? args.learnerMessage.trim() : "";
+      if (!learnerMessage || learnerMessage.length > 1000) {
+        throw new Error("A valid learner turn is required.");
+      }
+      if (!ctx.replyToTutorTurn) throw new Error("The Eve voice tutor is not configured.");
+      const conversation = ctx.conversation ?? [];
+      const messages: TutorChatMessage[] = [
+        ...conversation.slice(-15),
+        { role: "user", content: learnerMessage },
+      ];
+      const reply = await ctx.replyToTutorTurn(messages);
+      conversation.splice(0, conversation.length, ...messages, { role: "assistant", content: reply });
+      output = { reply };
+    } else if (call.name === "navigate_lesson") {
       const direction = args?.direction;
       if (direction !== "next" && direction !== "previous") {
         throw new Error("Direction must be next or previous.");
@@ -139,7 +157,9 @@ export async function handleDelegatedToolCall(
     const message = err instanceof Error ? err.message : "Could not process the lesson request.";
     output = call.name === "navigate_lesson"
       ? { moved: false, message }
-      : { saved: false, error: message };
+      : call.name === "eve_tutor_turn"
+        ? { error: message }
+        : { saved: false, error: message };
   }
 
   ctx.send({
@@ -165,6 +185,7 @@ export function attachOpenAISideband(options: SidebandOptions): SidebandHandle {
   });
 
   const handledCallIds = new Set<string>();
+  const conversation: TutorChatMessage[] = [];
   let nextOperation: Promise<unknown> = Promise.resolve();
   const enqueue = <T>(operation: () => Promise<T>) => {
     const running = nextOperation.then(operation);
@@ -189,6 +210,8 @@ export function attachOpenAISideband(options: SidebandOptions): SidebandHandle {
           clerkUserId: options.clerkUserId,
           hasClerkProFeature: options.hasClerkProFeature,
           convexClient: options.convexClient,
+          conversation,
+          replyToTutorTurn: options.replyToTutorTurn,
           send,
           onLog: options.onLog,
         }));
