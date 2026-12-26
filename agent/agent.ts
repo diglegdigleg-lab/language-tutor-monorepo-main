@@ -1,6 +1,7 @@
 import { defineAgent } from "eve";
+import { openai } from "eve/models/openai";
 
 export default defineAgent({
-  model: "google/gemini-helium",
+  model: openai(),
   reasoning: "medium",
 });
