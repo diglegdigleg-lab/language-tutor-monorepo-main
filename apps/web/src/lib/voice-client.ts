@@ -9,6 +9,23 @@ import {
 const VOICE_SERVICE_URL = (
   process.env.NEXT_PUBLIC_VOICE_SERVICE_URL ?? "http://localhost:8787"
 ).replace(/\/$/, "");
+const activeVoiceControls = new Map<string, WebSocket>();
+
+function controlSocketUrl(attemptId: string) {
+  const endpoint = new URL(
+    `/v1/attempts/${encodeURIComponent(attemptId)}/voice/control`,
+    VOICE_SERVICE_URL,
+  );
+  endpoint.protocol = endpoint.protocol === "https:" ? "wss:" : "ws:";
+  return endpoint.toString();
+}
+
+function socketError(message: unknown, fallback: string) {
+  if (message && typeof message === "object" && "message" in message && typeof message.message === "string") {
+    return message.message;
+  }
+  return fallback;
+}
 
 export type TokenProvider = (skipCache?: boolean) => Promise<string | null>;
 
@@ -114,6 +131,40 @@ export async function navigateVoiceLesson(
   direction: "next" | "previous",
   getApiToken: TokenProvider
 ): Promise<{ ok: true } | { ok: false; error: string }> {
+  const control = activeVoiceControls.get(attemptId);
+  if (control?.readyState === WebSocket.OPEN) {
+    const requestId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    return new Promise((resolve) => {
+      const timeout = setTimeout(() => {
+        control.removeEventListener("message", onMessage);
+        resolve({ ok: false, error: "Could not switch lessons. Try again." });
+      }, 15_000);
+      const onMessage = (event: MessageEvent) => {
+        try {
+          const payload = JSON.parse(String(event.data)) as {
+            type?: string;
+            requestId?: string;
+            ok?: boolean;
+            message?: string;
+          };
+          if (payload.type !== "navigate.result" || payload.requestId !== requestId) return;
+          clearTimeout(timeout);
+          control.removeEventListener("message", onMessage);
+          resolve(payload.ok ? { ok: true } : { ok: false, error: payload.message ?? "Could not switch lessons. Try again." });
+        } catch {
+          // Ignore unrelated WebSocket events.
+        }
+      };
+      control.addEventListener("message", onMessage);
+      control.send(JSON.stringify({
+        type: "navigate",
+        requestId,
+        fromLessonKey: lessonKey,
+        direction,
+      }));
+    });
+  }
+
   const endpoint = new URL(
     `/v1/attempts/${encodeURIComponent(attemptId)}/navigate`,
     VOICE_SERVICE_URL
@@ -218,6 +269,8 @@ export class WebVoiceSession {
   private dc: RTCDataChannel | null = null;
   private localStream: MediaStream | null = null;
   private remoteAudio: HTMLAudioElement | null = null;
+  private controlSocket: WebSocket | null = null;
+  private controlAttemptId: string | null = null;
   private fragments: TranscriptFragment[] = [];
   private muted = false;
 
@@ -322,18 +375,43 @@ export class WebVoiceSession {
 
       const sdpOffer = await gatherVoiceOffer(pc);
 
-      const postOffer = async (token: string) =>
-        fetch(
-          `${VOICE_SERVICE_URL}/v1/attempts/${encodeURIComponent(params.attemptId)}/voice`,
-          {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${token}`,
-            },
-            body: JSON.stringify({ sdpOffer }),
-          }
-        );
+      const startOverControlSocket = async (token: string) => {
+        const control = new WebSocket(controlSocketUrl(params.attemptId));
+        const started = await new Promise<{
+          socket: WebSocket;
+          sdpAnswer?: string;
+          code?: string;
+          message?: string;
+        }>((resolve, reject) => {
+          control.onopen = () => control.send(JSON.stringify({ type: "start", token, sdpOffer }));
+          control.onmessage = (event) => {
+            try {
+              const payload = JSON.parse(String(event.data)) as {
+                type?: string;
+                sdpAnswer?: string;
+                code?: string;
+                message?: string;
+              };
+              if (payload.type === "session.started" && payload.sdpAnswer) {
+                resolve({ socket: control, sdpAnswer: payload.sdpAnswer });
+              } else if (payload.type === "error") {
+                resolve({ socket: control, code: payload.code, message: payload.message });
+              }
+            } catch {
+              // Ignore malformed frames while the session starts.
+            }
+          };
+          control.onerror = () => reject(new Error("Voice control connection failed."));
+          control.onclose = (event) => {
+            if (event.code !== 1000) reject(new Error("Voice control connection closed before the session started."));
+          };
+        });
+        if (started.code) {
+          started.socket.close();
+          return started;
+        }
+        return started;
+      };
 
       let token = await params.getApiToken(false);
       if (!token) {
@@ -346,10 +424,11 @@ export class WebVoiceSession {
         };
       }
       usedToken = token;
-      let res = await postOffer(token);
-      if (res.status === 401) {
+      let started = await startOverControlSocket(token);
+      if (started.code === "AUTH_EXPIRED") {
         token = await params.getApiToken(true);
         if (!token) {
+          started.socket.close();
           this.cleanup();
           return {
             ok: false,
@@ -359,30 +438,39 @@ export class WebVoiceSession {
           };
         }
         usedToken = token;
-        res = await postOffer(token);
+        started.socket.close();
+        started = await startOverControlSocket(token);
       }
 
-      if (!res.ok) {
-        const body = (await res.json().catch(() => ({}))) as {
-          code?: string;
-          message?: string;
-        };
+      if (started.code || !started.sdpAnswer) {
         this.cleanup();
         return {
           ok: false,
           micDenied: false,
-          code: body.code ?? "VOICE_PROVIDER_UNAVAILABLE",
-          error: body.message ?? "Could not connect to voice tutor.",
+          code: started.code ?? "VOICE_PROVIDER_UNAVAILABLE",
+          error: started.message ?? "Could not connect to voice tutor.",
         };
       }
 
       acceptedOffer = true;
-      const { sdpAnswer } = (await res.json()) as { sdpAnswer: string };
-      await connectVoiceAnswer(pc, dc, sdpAnswer);
+      this.controlSocket = started.socket;
+      this.controlAttemptId = params.attemptId;
+      activeVoiceControls.set(params.attemptId, started.socket);
+      started.socket.onclose = () => {
+        if (activeVoiceControls.get(params.attemptId) === started.socket) {
+          activeVoiceControls.delete(params.attemptId);
+          params.onDisconnect();
+        }
+      };
+      await connectVoiceAnswer(pc, dc, started.sdpAnswer);
       return { ok: true };
     } catch (err) {
+      const control = this.controlSocket;
+      if (control && control.readyState === WebSocket.OPEN) {
+        control.send(JSON.stringify({ type: "end" }));
+      }
       this.cleanup();
-      if (acceptedOffer && usedToken) {
+      if (acceptedOffer && usedToken && !control) {
         await fetch(
           `${VOICE_SERVICE_URL}/v1/attempts/${encodeURIComponent(params.attemptId)}/end`,
           {
@@ -410,6 +498,12 @@ export class WebVoiceSession {
   }
 
   async end(attemptId: string, getApiToken: TokenProvider) {
+    const control = this.controlSocket;
+    if (control?.readyState === WebSocket.OPEN) {
+      control.send(JSON.stringify({ type: "end" }));
+      this.cleanup();
+      return;
+    }
     this.cleanup();
     if (!attemptId) return;
     const token = await getApiToken(false).catch(() => null);
@@ -423,6 +517,17 @@ export class WebVoiceSession {
   }
 
   cleanup() {
+    const control = this.controlSocket;
+    if (control) {
+      if (this.controlAttemptId && activeVoiceControls.get(this.controlAttemptId) === control) {
+        activeVoiceControls.delete(this.controlAttemptId);
+      }
+      this.controlSocket = null;
+      this.controlAttemptId = null;
+      if (control.readyState === WebSocket.OPEN || control.readyState === WebSocket.CONNECTING) {
+        control.close();
+      }
+    }
     if (this.dc) {
       try {
         this.dc.close();

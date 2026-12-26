@@ -3,6 +3,7 @@ import { createClerkAuthenticator, createVoiceServer } from "./server.js";
 import { VoiceSessionManager } from "./session-manager.js";
 import { createTutorAudioResolver } from "./phrase-audio.js";
 import { createTutorChatResponder } from "./tutor-chat.js";
+import { attachVoiceControlWebSocket } from "./control-websocket.js";
 
 const PORT = Number(process.env.VOICE_PORT ?? process.env.PORT ?? 4001);
 const CONVEX_SITE_URL =
@@ -41,6 +42,7 @@ const server = createVoiceServer({
   replyToTutorChat: replyToTutorTurn,
   resolveTutorAudio: createTutorAudioResolver(convex, OPENAI_API_KEY),
 });
+attachVoiceControlWebSocket(server, { sessionManager, authenticate });
 server.listen({ port: PORT, host: process.env.VOICE_HOST }, () => {
   console.log(
     JSON.stringify({
