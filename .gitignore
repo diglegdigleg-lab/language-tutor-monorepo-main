@@ -46,3 +46,7 @@ yarn-error.log*
 # Expo Simulators & Agentic Workflows
 .env.eas-simulator
 agent-output/
+/.clerk.env.local
+.vercel
+.env*
+.eve/

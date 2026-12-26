@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "Language Tutor",
-    "slug": "language-tutor",
+    "slug": "language-tutormobile",
     "version": "1.0.0",
     "scheme": "languagetutor",
     "orientation": "portrait",
@@ -47,9 +47,9 @@
         }
       },
       "eas": {
-        "projectId": "e27561f9-3d89-46cd-8fd7-ab9a2633ece3"
+        "projectId": "8f9a15b2-10cc-49d6-b85f-3b55ede30702"
       }
     },
-    "owner": "ssssangha"
+    "owner": "digleg_h"
   }
 }
