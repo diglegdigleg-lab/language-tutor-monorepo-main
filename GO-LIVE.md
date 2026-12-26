@@ -14,7 +14,7 @@ Use the selected app `app_3NxODNujaabPGtPtIyMOVyo4Jai` for both Expo and Next.js
    ```
 
 2. The recurring user `pro` plan is configured at $9.99/month and includes the `pro_lessons` feature. The web app uses Clerk's `<PricingTable />`; backend access checks use Clerk's billing SDK. The first lesson in each language is free and the other 87 require that feature.
-3. The Android package `com.languagetutor.app` is registered and Native API is enabled. Native-to-Web SSO is not enabled yet. Its setting is in Clerk Dashboard → Native applications (`https://dashboard.clerk.com/~/native-applications`), not Social connections. The Expo SDK and web callback/error handling are implemented. If Clerk returns `feature_not_enabled`, the mobile app opens web billing normally and asks the user to sign in there; SDK or route changes cannot bypass Clerk's server-side feature gate. iOS registration is waiting for authenticated Clerk dashboard access; the supplied Apple App ID Prefix is `B87AYGP76K`.
+3. The Android package `com.languagetutor.app` is registered, the iOS bundle ID `com.languagetutor.app` is registered with App ID Prefix `B87AYGP76K`, and Native API is enabled. Native-to-Web SSO remains skipped by request. Its switch is in Clerk Dashboard → Native applications (`https://dashboard.clerk.com/~/native-applications`), not Social connections. The Expo SDK and web callback/error handling are implemented. If Clerk returns `feature_not_enabled`, the mobile app opens web billing normally and asks the user to sign in there; SDK or route changes cannot bypass Clerk's server-side feature gate.
 4. Configure the Clerk OAuth resource for the deployed web URL after the web project has a domain:
 
    ```sh
@@ -62,4 +62,4 @@ The mobile app is on Expo SDK 58.1.5, the latest stable `expo` package available
 
 - Installed: Expo's official agent skills, the Expo Codex plugin, Expo MCP, Clerk's official plugin and Billing skill, and Vercel Eve skill.
 - Clerk, Convex, Vercel, and EAS CLIs are authenticated. Clerk Billing is enabled and the Pro plan is set up. Convex functions are deployed and the 90 lessons are seeded. Vercel serves the Eve agent and Next.js app at `https://parle-live-eve.vercel.app`; the Clerk MCP check passes.
-- Remaining live setup: optionally enable Native-to-Web SSO in Clerk Dashboard → Native applications; authenticate Clerk Dashboard management so the iOS bundle ID can be registered with the supplied prefix; deploy the Vercel voice worker; and run the cloud QA Swarm only if the EAS account later enables paid Expo Simulators. Local typecheck, unit tests, and builds pass.
+- Remaining live setup: deploy the Vercel voice worker; and run the cloud QA Swarm only if the EAS account later enables paid Expo Simulators. Native-to-Web SSO is intentionally left off, so mobile subscription management opens the web page but requires a separate web sign-in. Local typecheck, unit tests, and builds pass.
