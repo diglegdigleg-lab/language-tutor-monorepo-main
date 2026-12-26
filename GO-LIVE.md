@@ -13,8 +13,8 @@ Use the selected app `app_3NxODNujaabPGtPtIyMOVyo4Jai` for both Expo and Next.js
    npx -y clerk@latest link --app app_3NxODNujaabPGtPtIyMOVyo4Jai
    ```
 
-2. Create a recurring user plan with slug `pro` and attach the `pro_lessons` feature. Its monthly price still needs the product owner's decision. The web app uses Clerk's `<PricingTable />`; backend access checks use Clerk's billing SDK. The first lesson in each language is free and the other 87 require that feature.
-3. The Android package `com.languagetutor.app` is registered. In Clerk Dashboard → Native applications, register the Expo iOS bundle ID `com.languagetutor.app` with the Apple App ID Prefix, then enable Native-to-Web SSO. The native upgrade/manage screen opens the web billing page through Clerk's `openInBrowser()` transfer.
+2. The recurring user `pro` plan is configured at $9.99/month and includes the `pro_lessons` feature. The web app uses Clerk's `<PricingTable />`; backend access checks use Clerk's billing SDK. The first lesson in each language is free and the other 87 require that feature.
+3. The Android package `com.languagetutor.app` is registered and Native API is enabled. Turn on Native-to-Web SSO in Clerk Dashboard → Native applications. iOS registration is deferred until an Apple Developer account and App ID Prefix are available. The native upgrade/manage screen opens the web billing page through Clerk's `openInBrowser()` transfer.
 4. Configure the Clerk OAuth resource for the deployed web URL after the web project has a domain:
 
    ```sh
@@ -48,9 +48,9 @@ Use the selected app `app_3NxODNujaabPGtPtIyMOVyo4Jai` for both Expo and Next.js
 
 The mobile app is on Expo SDK 58.1.5, the latest stable `expo` package available when this note was prepared. Its EAS project ID is already in `apps/mobile/app.json`, and the preview profile already targets an iOS simulator and Android APK.
 
-1. The EAS CLI is signed in and linked to `@digleg_h/language-tutormobile` because the prior project ID was inaccessible to this account.
-2. Add the agent provider credential to the EAS `preview` environment as a secret named `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`. The QA lane removes it before uploading evidence.
-3. Run the cross-platform QA Swarm from `apps/mobile`:
+1. The EAS CLI is signed in and linked to `@digleg_h/language-tutormobile` because the prior project ID was inaccessible to this account. `ANTHROPIC_API_KEY` is configured as a `preview` secret, and the cross-platform workflow validates successfully.
+2. Expo reports that this account does not have Expo Simulators access (`eas simulator:availability` returns `available: false`). Enable the required Expo Simulators access for `digleg_h` before running the cloud QA workflow. The QA lane removes the agent key before uploading evidence.
+3. After simulator access is enabled, run the cross-platform QA Swarm from `apps/mobile`:
 
    ```sh
    eas workflow:run .eas/workflows/qa-swarm-cross-platform.yml --ref main
@@ -60,6 +60,6 @@ The mobile app is on Expo SDK 58.1.5, the latest stable `expo` package available
 
 ## Current machine setup
 
-- Installed: Expo's official agent skills, the Expo Codex plugin, Expo MCP, Clerk's official plugin, and Vercel Eve skill.
-- Expo MCP OAuth completed. The Expo CLI/EAS account, Clerk CLI/MCP, Convex CLI, and Vercel CLI still need the user to authenticate before cloud deployment, seeding, and the QA Swarm can run.
-- `eas.json` already has `preview` simulator settings and `app.json` already has the EAS project ID; `eas init` is not needed unless Expo reports that this ID is not linked to the intended account.
+- Installed: Expo's official agent skills, the Expo Codex plugin, Expo MCP, Clerk's official plugin and Billing skill, and Vercel Eve skill.
+- Clerk, Convex, Vercel, and EAS CLIs are authenticated. Clerk Billing is enabled and the Pro plan is set up. Convex functions are deployed and the 90 lessons are seeded. Vercel serves the Eve agent and Next.js app at `https://parle-live-eve.vercel.app`; the Clerk MCP check passes.
+- Remaining live setup: enable Native-to-Web SSO in Clerk Dashboard; add the OpenAI key to a selected voice-service host and deploy that host; enable Expo Simulators access for the EAS account and run the QA Swarm. iOS SSO can be registered after the Apple App ID Prefix is available.
